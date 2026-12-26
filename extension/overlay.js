@@ -43,7 +43,13 @@
       z-index: 2147483000;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    #${OVERLAY_ID} > .meo-scroll-layer {
+    .meo-frame-clip {
+      position: absolute;
+      overflow: hidden;
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+    #${OVERLAY_ID} .meo-scroll-layer {
       position: absolute;
       top: 0;
       left: 0;
@@ -60,7 +66,7 @@
     }
     .meo-label {
       position: absolute;
-      font-size: 9px;
+      font-size: calc(9px / var(--meo-frame-scale, 1));
       line-height: 1.3;
       padding: 1px 3px;
       border-radius: 2px;
@@ -92,7 +98,7 @@
     }
     .meo-side-label {
       position: absolute;
-      font-size: 9px;
+      font-size: calc(9px / var(--meo-frame-scale, 1));
       line-height: 1;
       padding: 1px 2px;
       border-radius: 2px;
@@ -129,6 +135,10 @@
     }
     .meo-distance-label {
       background: rgba(150, 20, 60, 0.9);
+    }
+    .meo-frame-note {
+      background: rgba(120, 30, 30, 0.9);
+      transform: translate(-50%, -50%);
     }
     .meo-radius-label {
       background: rgba(24, 116, 140, 0.85);
@@ -276,7 +286,10 @@
     styleEl.remove();
     overlayRoot.remove();
     panel.remove();
-    if (window.__meoCleanup) delete window.__meoCleanup;
+    if (window.__meoCleanup) {
+      window.__meoCleanup();
+      delete window.__meoCleanup;
+    }
     window.__meoActive = false;
   });
 
@@ -317,9 +330,9 @@
     return true;
   };
 
-  const distanceFromViewport = (rect) => {
-    const viewportHeight = window.innerHeight;
-    const viewportWidth = window.innerWidth;
+  const distanceFromViewport = (rect, view) => {
+    const viewportHeight = view.innerHeight;
+    const viewportWidth = view.innerWidth;
     if (rect.bottom < 0) return -rect.bottom;
     if (rect.top > viewportHeight) return rect.top - viewportHeight;
     if (rect.right < 0) return -rect.right;
@@ -327,15 +340,105 @@
     return 0;
   };
 
-  const collectCandidateElements = () => {
-    const allElements = document.body.querySelectorAll('*');
-    const candidates = [];
-    for (const node of allElements) {
-      if (isVisibleElement(node)) {
-        const rect = node.getBoundingClientRect();
-        candidates.push({ node, rect, distance: distanceFromViewport(rect) });
-      }
+  // A "frame" is one measured document: the page itself, or a same-origin iframe
+  // inside it. Rects are always relative to their own frame's viewport, so each
+  // frame draws into its own layer. left/top/scaleX/scaleY map that viewport onto
+  // the page's viewport.
+  const pageFrame = {
+    iframe: null,
+    doc: document,
+    view: window,
+    layer: scrollLayer,
+    left: 0,
+    top: 0,
+    scaleX: 1,
+    scaleY: 1,
+    distance: 0,
+    depth: 0,
+  };
+  let iframeFrames = [];
+
+  const rectInPageViewport = (rect, frame) => ({
+    left: frame.left + rect.left * frame.scaleX,
+    top: frame.top + rect.top * frame.scaleY,
+    right: frame.left + rect.right * frame.scaleX,
+    bottom: frame.top + rect.bottom * frame.scaleY,
+  });
+
+  // Null for cross-origin and sandboxed iframes, which the browser keeps closed.
+  const readableDocument = (iframe) => {
+    try {
+      const doc = iframe.contentDocument;
+      return doc && doc.body && doc.defaultView ? doc : null;
+    } catch {
+      return null;
     }
+  };
+
+  // offsetWidth is a rounded integer, so ignore sub-pixel differences.
+  const transformScale = (renderedSize, layoutSize) =>
+    !layoutSize || Math.abs(renderedSize - layoutSize) < 1 ? 1 : renderedSize / layoutSize;
+
+  const openIframe = ({ iframe, rect, parent, distance }) => {
+    const doc = readableDocument(iframe);
+    if (!doc) return null;
+
+    const scaleX = transformScale(rect.width, iframe.offsetWidth);
+    const scaleY = transformScale(rect.height, iframe.offsetHeight);
+    const padding = readBoxModelSide(getComputedStyle(iframe), 'padding');
+    const left = rect.left + (iframe.clientLeft + padding.left) * scaleX;
+    const top = rect.top + (iframe.clientTop + padding.top) * scaleY;
+
+    const clip = document.createElement('div');
+    clip.className = 'meo-frame-clip';
+    clip.style.left = `${left + parent.view.scrollX}px`;
+    clip.style.top = `${top + parent.view.scrollY}px`;
+    clip.style.width = `${iframe.clientWidth - padding.left - padding.right}px`;
+    clip.style.height = `${iframe.clientHeight - padding.top - padding.bottom}px`;
+    clip.style.transform = `scale(${scaleX}, ${scaleY})`;
+    clip.style.setProperty('--meo-frame-scale', parent.scaleX * scaleX);
+    const layer = document.createElement('div');
+    layer.className = 'meo-scroll-layer';
+    clip.appendChild(layer);
+    parent.layer.appendChild(clip);
+
+    return {
+      iframe,
+      doc,
+      view: doc.defaultView,
+      layer,
+      left: parent.left + left * parent.scaleX,
+      top: parent.top + top * parent.scaleY,
+      scaleX: parent.scaleX * scaleX,
+      scaleY: parent.scaleY * scaleY,
+      distance,
+      depth: parent.depth + depthOf(iframe) + 1,
+    };
+  };
+
+  const collectFromFrame = (frame, candidates) => {
+    for (const node of frame.doc.body.querySelectorAll('*')) {
+      if (!isVisibleElement(node)) continue;
+      const rect = node.getBoundingClientRect();
+      const distance = Math.max(
+        frame.distance,
+        distanceFromViewport(rect, frame.view),
+        distanceFromViewport(rectInPageViewport(rect, frame), window)
+      );
+      candidates.push({ node, rect, frame, distance });
+
+      if (node.tagName !== 'IFRAME') continue;
+      const childFrame = openIframe({ iframe: node, rect, parent: frame, distance });
+      if (!childFrame) continue;
+      iframeFrames.push(childFrame);
+      collectFromFrame(childFrame, candidates);
+    }
+  };
+
+  const collectCandidateElements = () => {
+    iframeFrames = [];
+    const candidates = [];
+    collectFromFrame(pageFrame, candidates);
     candidates.sort((a, b) => a.distance - b.distance);
     return candidates.slice(0, MAX_ELEMENTS);
   };
@@ -372,12 +475,18 @@
     return `${tag}.${truncatedClass}`;
   };
 
+  const scrollOf = (node) => {
+    const { scrollX, scrollY } = node.ownerDocument.defaultView;
+    return { scrollX, scrollY };
+  };
+
   const buildDimensionsBox = ({ node, rect, depth }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     const hue = hueForDepth(depth);
     const box = document.createElement('div');
     box.className = 'meo-box meo-outline';
-    box.style.left = `${rect.left + window.scrollX}px`;
-    box.style.top = `${rect.top + window.scrollY}px`;
+    box.style.left = `${rect.left + scrollX}px`;
+    box.style.top = `${rect.top + scrollY}px`;
     box.style.width = `${rect.width}px`;
     box.style.height = `${rect.height}px`;
     box.style.borderColor = `hsla(${hue}, 85%, 55%, 0.8)`;
@@ -489,6 +598,7 @@
   };
 
   const buildGapRegions = ({ node, rect, border, padding }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     const fragment = document.createDocumentFragment();
     const style = getComputedStyle(node);
     if (!GAP_CONTAINER_DISPLAYS.has(style.display)) return fragment;
@@ -511,8 +621,8 @@
         const currentItem = row.items[i];
         const gapWidth = currentItem.left - previousItem.right;
         if (gapWidth <= 0) continue;
-        const left = previousItem.right + window.scrollX;
-        const top = row.top + window.scrollY;
+        const left = previousItem.right + scrollX;
+        const top = row.top + scrollY;
         const height = row.bottom - row.top;
         fragment.appendChild(buildGapBand({ left, top, width: gapWidth, height }));
         fragment.appendChild(buildGapLabel({ value: gapWidth, x: left + gapWidth / 2, y: top + height / 2 }));
@@ -524,8 +634,8 @@
       const currentRow = rows[i];
       const gapHeight = currentRow.top - previousRow.bottom;
       if (gapHeight <= 0) continue;
-      const left = contentLeft + window.scrollX;
-      const top = previousRow.bottom + window.scrollY;
+      const left = contentLeft + scrollX;
+      const top = previousRow.bottom + scrollY;
       fragment.appendChild(buildGapBand({ left, top, width: contentWidth, height: gapHeight }));
       fragment.appendChild(
         buildGapLabel({ value: gapHeight, x: left + contentWidth / 2, y: top + gapHeight / 2 })
@@ -564,6 +674,7 @@
     value.length > MAX_GRID_LABEL_TRACK_LENGTH ? `${value.slice(0, MAX_GRID_LABEL_TRACK_LENGTH - 1)}…` : value;
 
   const buildGridStructureLabel = ({ node, rect, border }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     const style = getComputedStyle(node);
     const columns = style.gridTemplateColumns;
     const rows = style.gridTemplateRows;
@@ -572,12 +683,13 @@
     const label = document.createElement('div');
     label.className = 'meo-label meo-grid-label';
     label.textContent = `grid: ${truncateTrackList(columns)} / ${truncateTrackList(rows)}`;
-    label.style.left = `${rect.left + border.left + window.scrollX}px`;
-    label.style.top = `${rect.top + border.top + window.scrollY}px`;
+    label.style.left = `${rect.left + border.left + scrollX}px`;
+    label.style.top = `${rect.top + border.top + scrollY}px`;
     return label;
   };
 
   const buildSpacingBox = ({ node, rect }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     const style = getComputedStyle(node);
     const fragment = document.createDocumentFragment();
 
@@ -594,8 +706,8 @@
     const isGridContainer = GRID_DISPLAYS.has(style.display);
     if (!hasMargin && !hasBorder && !hasPadding && !hasGap && !hasRadius && !isGridContainer) return fragment;
 
-    const borderBoxLeft = rect.left + window.scrollX;
-    const borderBoxTop = rect.top + window.scrollY;
+    const borderBoxLeft = rect.left + scrollX;
+    const borderBoxTop = rect.top + scrollY;
 
     if (hasMargin) {
       const outerLeft = borderBoxLeft - margin.left;
@@ -677,6 +789,7 @@
   };
 
   const buildFontLabel = ({ node, rect }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     if (!hasDirectTextChild(node)) return null;
     const style = getComputedStyle(node);
     const firstFamily = style.fontFamily.split(',')[0].replace(/["']/g, '').trim();
@@ -690,8 +803,8 @@
     const label = document.createElement('div');
     label.className = 'meo-label';
     label.textContent = parts.join(' · ');
-    label.style.left = `${rect.left + window.scrollX}px`;
-    label.style.top = `${rect.top + window.scrollY + rect.height}px`;
+    label.style.left = `${rect.left + scrollX}px`;
+    label.style.top = `${rect.top + scrollY + rect.height}px`;
     label.style.background = 'rgba(60, 40, 120, 0.85)';
     return label;
   };
@@ -706,6 +819,7 @@
   };
 
   const buildColorLabel = ({ node, rect }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     const style = getComputedStyle(node);
     const backgroundHex = rgbStringToHex(style.backgroundColor);
     const textHex = hasDirectTextChild(node) ? rgbStringToHex(style.color) : null;
@@ -713,8 +827,8 @@
 
     const label = document.createElement('div');
     label.className = 'meo-label meo-color-label';
-    label.style.left = `${rect.left + rect.width + window.scrollX}px`;
-    label.style.top = `${rect.top + window.scrollY}px`;
+    label.style.left = `${rect.left + rect.width + scrollX}px`;
+    label.style.top = `${rect.top + scrollY}px`;
     label.style.transform = 'translateX(-100%)';
 
     const swatches = [
@@ -763,6 +877,7 @@
   };
 
   const buildDistanceConnectors = ({ node }) => {
+    const { scrollX, scrollY } = scrollOf(node);
     const fragment = document.createDocumentFragment();
     const children = Array.from(node.children).filter((child) => isVisibleElement(child));
     if (children.length < 2) return fragment;
@@ -786,8 +901,8 @@
           fragment.appendChild(
             buildDistanceConnector({
               orientation: 'horizontal',
-              left: previousItem.right + window.scrollX,
-              top: midY + window.scrollY,
+              left: previousItem.right + scrollX,
+              top: midY + scrollY,
               length: distance,
               distance,
             })
@@ -814,8 +929,8 @@
             fragment.appendChild(
               buildDistanceConnector({
                 orientation: 'vertical',
-                left: midX + window.scrollX,
-                top: previousRow.bottom + window.scrollY,
+                left: midX + scrollX,
+                top: previousRow.bottom + scrollY,
                 length: distance,
                 distance,
               })
@@ -829,19 +944,42 @@
     return fragment;
   };
 
-  const syncScrollLayerToViewport = () => {
+  const MIN_FRAME_NOTE_WIDTH = 160;
+  const MIN_FRAME_NOTE_HEIGHT = 40;
+
+  const buildUnreadableFrameNote = ({ node, rect }) => {
+    if (node.tagName !== 'IFRAME' || readableDocument(node)) return null;
+    if (rect.width < MIN_FRAME_NOTE_WIDTH || rect.height < MIN_FRAME_NOTE_HEIGHT) return null;
+    const { scrollX, scrollY } = scrollOf(node);
+    const note = document.createElement('div');
+    note.className = 'meo-label meo-frame-note';
+    note.textContent = "can't measure inside this iframe";
+    note.style.left = `${rect.left + rect.width / 2 + scrollX}px`;
+    note.style.top = `${rect.top + rect.height / 2 + scrollY}px`;
+    return note;
+  };
+
+  const syncScrollLayers = () => {
     scrollLayer.style.transform = `translate(${-window.scrollX}px, ${-window.scrollY}px)`;
+    for (const { iframe, layer } of iframeFrames) {
+      // Looked up again because the iframe may have navigated or been removed since the last render.
+      const doc = readableDocument(iframe);
+      if (!doc) continue;
+      layer.style.transform = `translate(${-doc.defaultView.scrollX}px, ${-doc.defaultView.scrollY}px)`;
+    }
   };
 
   const render = () => {
     scrollLayer.textContent = '';
-    syncScrollLayerToViewport();
     const candidates = collectCandidateElements();
+    syncScrollLayers();
+    iframeFrames.forEach(watchFrame);
     countEl.textContent = `${candidates.length} elements`;
 
-    const fragment = document.createDocumentFragment();
-    for (const { node, rect } of candidates) {
-      const depth = depthOf(node);
+    const fragments = new Map([pageFrame, ...iframeFrames].map((frame) => [frame, document.createDocumentFragment()]));
+    for (const { node, rect, frame } of candidates) {
+      const fragment = fragments.get(frame);
+      const depth = frame.depth + depthOf(node);
 
       if (layerState.spacing) {
         fragment.appendChild(buildSpacingBox({ node, rect }));
@@ -860,8 +998,11 @@
         const colorLabel = buildColorLabel({ node, rect });
         if (colorLabel) fragment.appendChild(colorLabel);
       }
+      const frameNote = buildUnreadableFrameNote({ node, rect });
+      if (frameNote) fragment.appendChild(frameNote);
     }
-    scrollLayer.appendChild(fragment);
+    // Prepended so an iframe's own layer stays above the boxes of the page around it.
+    for (const [frame, fragment] of fragments) frame.layer.prepend(fragment);
   };
 
   let debounceTimer = null;
@@ -871,17 +1012,31 @@
   };
 
   const onScroll = () => {
-    syncScrollLayerToViewport();
+    syncScrollLayers();
     scheduleRender();
   };
 
-  window.addEventListener('scroll', onScroll, true);
-  window.addEventListener('resize', scheduleRender);
+  // 'load' doesn't bubble but can be captured, so this sees every iframe in the document.
+  const onLoad = (event) => {
+    if (event.target.tagName === 'IFRAME') scheduleRender();
+  };
+
+  // Aborting drops the listeners without touching iframes that may already be gone.
+  const listeners = new AbortController();
+
+  // Runs on every render; re-adding the same listener to the same window does nothing.
+  const watchFrame = ({ doc, view }) => {
+    const { signal } = listeners;
+    view.addEventListener('scroll', onScroll, { capture: true, signal });
+    view.addEventListener('resize', scheduleRender, { signal });
+    doc.addEventListener('load', onLoad, { capture: true, signal });
+  };
+
+  watchFrame(pageFrame);
 
   window.__meoCleanup = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    window.removeEventListener('scroll', onScroll, true);
-    window.removeEventListener('resize', scheduleRender);
+    listeners.abort();
     document.removeEventListener('mousemove', onDragMove);
     document.removeEventListener('mouseup', onDragEnd);
   };

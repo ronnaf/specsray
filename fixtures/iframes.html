@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Iframes</title>
+<style>
+  body { margin: 0; height: 2400px; background: #eef; }
+  iframe { position: absolute; background: #fff; border: 0; }
+  #scaled { left: 100px; top: 50px; width: 400px; height: 300px; border: 4px solid #99a; padding: 10px; transform: scale(0.5); transform-origin: 0 0; }
+  #scrolled { left: 500px; top: 50px; width: 300px; height: 200px; }
+  #nested { left: 100px; top: 300px; width: 400px; height: 300px; }
+  #blocked { left: 550px; top: 300px; width: 400px; height: 200px; }
+</style>
+</head>
+<body>
+  <!-- srcdoc iframes share this page's origin; sandbox makes the last one unreadable. -->
+  <iframe id="scaled" title="Scaled, with border and padding" srcdoc="<style>body{margin:0}#a{position:absolute;left:40px;top:20px;width:200px;height:100px;background:#fdd}</style><div id=a>Scaled</div>"></iframe>
+  <iframe id="scrolled" title="Scrolled" srcdoc="<style>body{margin:0;height:1000px}#b{position:absolute;left:30px;top:120px;width:150px;height:60px;background:#dfd}</style><div id=b>Scrolled</div>"></iframe>
+  <iframe id="nested" title="Nested" srcdoc="<style>body{margin:0}iframe{position:absolute;left:20px;top:30px;width:200px;height:150px;border:0}</style><iframe srcdoc='<style>body{margin:0}#c{position:absolute;left:10px;top:15px;width:120px;height:50px;background:#ddf}</style><div id=c>Nested</div>'></iframe>"></iframe>
+  <iframe id="blocked" title="Blocked" sandbox srcdoc="<p>Not readable</p>"></iframe>
+</body>
+</html>

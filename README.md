@@ -36,6 +36,8 @@ Specsray overlays dimensions, spacing, distances, fonts, and colors directly on 
 | Fonts | Typography details |
 | Colors | Text and background colors |
 
+It measures inside iframes too, as long as they share the page's origin. Browsers block access to cross-origin and sandboxed iframes, so those get a "can't measure inside this iframe" label instead.
+
 ## Get started
 
 ### Bookmarklet
@@ -73,7 +75,7 @@ Zips land in `extension/web-ext-artifacts/` (gitignored).
 
 ## Development and verification
 
-`fixtures/` holds a small set of layout edge cases (body margins, relative margins, edge-flush elements, exact viewport sizing) plus a measurement harness (`measure.js`, `run-fixture.js`) used to check one guarantee: the overlay never changes page geometry.
+`fixtures/` holds a small set of layout edge cases (body margins, relative margins, edge-flush elements, exact viewport sizing, iframes) plus a measurement harness (`measure.js`, `run-fixture.js`) used to check one guarantee: the overlay never changes page geometry.
 
 It works by snapshotting scroll dimensions and every element's bounding rect before injecting the overlay, injecting it, then snapshotting again and diffing. If the overlay adds a pixel of scroll or nudges a single rect, the diff shows it. This matters because an overlay that's supposed to measure a page has no business changing what it measures.
 
