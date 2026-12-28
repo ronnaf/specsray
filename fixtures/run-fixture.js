@@ -69,12 +69,19 @@ async (page) => {
       }))
     );
 
-    await page.evaluate(() => {
-      document.querySelector('#scrolled').contentWindow.scrollTo(0, 100);
+    // Wait for the scroll events and the redraw themselves, because a busy machine can take a while.
+    await page.evaluate(async () => {
+      const frame = document.querySelector('#scrolled').contentWindow;
+      const scrolled = [window, frame].map(
+        (view) => new Promise((resolve) => view.addEventListener('scroll', resolve, { once: true }))
+      );
+      document.querySelectorAll('.meo-outline').forEach((el) => el.setAttribute('data-first-draw', ''));
+      frame.scrollTo(0, 100);
       window.scrollTo(0, 40);
+      await Promise.all(scrolled);
     });
-    await checkBoxes('before the redraw after scrolling', { 'div · 150 × 60': '530,30,150,60' });
-    await page.waitForTimeout(300);
+    await checkBoxes('after scrolling', { 'div · 150 × 60': '530,30,150,60' });
+    await page.waitForFunction(() => !document.querySelector('[data-first-draw]'), null, { polling: 50 });
     await checkBoxes('after the redraw', { 'div · 150 × 60': '530,30,150,60', 'div · 200 × 100': '127,27,100,50' });
 
     const notesWithLayersOff = await page.evaluate(() => {
