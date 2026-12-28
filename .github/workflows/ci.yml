@@ -25,10 +25,18 @@ jobs:
           git diff --exit-code --stat
       - run: npm run package
       - name: Lint the Firefox package
-        run: npx web-ext lint --source-dir extension/web-ext-artifacts/specsray-firefox-*.zip
+        run: npx web-ext lint --warnings-as-errors --source-dir extension/web-ext-artifacts/specsray-firefox-*.zip
+      # release.yml submits these same files, so the stores get what was linted here.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: extension/web-ext-artifacts/*.zip
+          if-no-files-found: error
+          overwrite: true
 
   fixtures:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:

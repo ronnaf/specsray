@@ -1,5 +1,6 @@
 // Uploads a zip to the Chrome Web Store and submits it for review.
 // Usage: node scripts/publish-chrome.mjs <zip>
+//        node scripts/publish-chrome.mjs --check   (only reads the item's status)
 // API: https://developer.chrome.com/docs/webstore/using-api
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -45,22 +46,34 @@ const getAccessToken = async ({ client_email, private_key }) => {
   return access_token;
 };
 
-const zipPath = process.argv[2];
-if (!zipPath) throw new Error('Usage: node scripts/publish-chrome.mjs <zip>');
-const zip = readFileSync(zipPath);
+const [zipPath] = process.argv.slice(2);
+if (!zipPath) throw new Error('Usage: node scripts/publish-chrome.mjs <zip> | --check');
+const isCheck = zipPath === '--check';
+const zip = isCheck ? null : readFileSync(zipPath);
 const publisherId = requiredEnv('CHROME_PUBLISHER_ID');
 const serviceAccount = JSON.parse(requiredEnv('CHROME_SERVICE_ACCOUNT_KEY'));
 
 const headers = { authorization: `Bearer ${await getAccessToken(serviceAccount)}` };
 const item = `v2/publishers/${publisherId}/items/${EXTENSION_ID}`;
 
-const upload = await request(`${API}/upload/${item}:upload`, { method: 'POST', headers, body: zip });
-let uploadState = upload.uploadState;
+const fetchStatus = () => request(`${API}/${item}:fetchStatus`, { headers });
+
+if (isCheck) {
+  const { publishedItemRevisionStatus, submittedItemRevisionStatus } = await fetchStatus();
+  console.log('Signed in and found the item.');
+  console.log('Published:', JSON.stringify(publishedItemRevisionStatus));
+  console.log('Submitted:', JSON.stringify(submittedItemRevisionStatus));
+  process.exit();
+}
+
+let latest = await request(`${API}/upload/${item}:upload`, { method: 'POST', headers, body: zip });
+let uploadState = latest.uploadState;
 for (let poll = 0; uploadState?.endsWith('IN_PROGRESS') && poll < MAX_POLLS; poll += 1) {
   await sleep(POLL_MS);
-  uploadState = (await request(`${API}/${item}:fetchStatus`, { headers })).lastAsyncUploadState;
+  latest = await fetchStatus();
+  uploadState = latest.lastAsyncUploadState;
 }
-if (uploadState !== 'SUCCEEDED') throw new Error(`Upload ended as ${uploadState}: ${JSON.stringify(upload)}`);
+if (uploadState !== 'SUCCEEDED') throw new Error(`Upload ended as ${uploadState}: ${JSON.stringify(latest)}`);
 console.log(`Uploaded ${zipPath}`);
 
 const published = await request(`${API}/${item}:publish`, { method: 'POST', headers });

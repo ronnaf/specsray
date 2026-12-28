@@ -19,8 +19,14 @@ runs automatically as part of the root `node build.mjs`).
 
 The Release workflow runs the tests, builds both zips, adds them to a GitHub
 release, and submits them to Firefox Add-ons and the Chrome Web Store. Each
-store then reviews the version before users get it. If one store fails, fix the
-cause and rerun just that job.
+store then reviews the version before users get it.
+
+If one store fails because of something outside the repo, such as a wrong secret
+or an outage, fix that and rerun just that job. A rerun uses the tagged commit,
+so if the fix needs a commit, release it as a new patch version with a new tag.
+
+To test the Chrome secrets without submitting anything, run the
+**Check Chrome access** workflow from the Actions tab.
 
 It needs these repository secrets:
 

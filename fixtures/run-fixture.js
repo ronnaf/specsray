@@ -33,19 +33,9 @@ async (page) => {
 
   // Positions worked out by hand from the CSS in iframes.html, in page viewport pixels.
   if (url.includes('iframes.html')) {
-    const checkBoxes = async (when, expected) => {
-      const problems = await page.evaluate((boxes) => {
-        const labels = [...document.querySelectorAll('.meo-outline > .meo-label')];
-        return Object.entries(boxes).flatMap(([text, want]) => {
-          const label = labels.find((el) => el.textContent === text);
-          if (!label) return [`no box labelled "${text}"`];
-          const r = label.parentElement.getBoundingClientRect();
-          const got = [r.left, r.top, r.width, r.height].map(Math.round).join(',');
-          return got === want ? [] : [`"${text}" drawn at ${got}, expected ${want}`];
-        });
-      }, expected);
-      failures.push(...problems.map((problem) => `${when}: ${problem}`));
-    };
+    const report = (when, problems) => failures.push(...problems.map((problem) => `${when}: ${problem}`));
+    const checkBoxes = async (when, expected) =>
+      report(when, await page.evaluate((boxes) => window.__meoBoxProblems(boxes), expected));
 
     await checkBoxes('at first draw', {
       'div · 200 × 100': '127,67,100,50', // scaled: 100 + (4 + 10 + 40) * 0.5
@@ -69,8 +59,9 @@ async (page) => {
       }))
     );
 
-    // Wait for the scroll events and the redraw themselves, because a busy machine can take a while.
-    await page.evaluate(async () => {
+    // Wait for the scroll events themselves, because a busy machine can take a while. The boxes are
+    // read in the same step, before the overlay's delayed redraw can put them right by itself.
+    const problemsBeforeRedraw = await page.evaluate(async (expected) => {
       const frame = document.querySelector('#scrolled').contentWindow;
       const scrolled = [window, frame].map(
         (view) => new Promise((resolve) => view.addEventListener('scroll', resolve, { once: true }))
@@ -79,8 +70,9 @@ async (page) => {
       frame.scrollTo(0, 100);
       window.scrollTo(0, 40);
       await Promise.all(scrolled);
-    });
-    await checkBoxes('after scrolling', { 'div · 150 × 60': '530,30,150,60' });
+      return window.__meoBoxProblems(expected);
+    }, { 'div · 150 × 60': '530,30,150,60' });
+    report('before the redraw after scrolling', problemsBeforeRedraw);
     await page.waitForFunction(() => !document.querySelector('[data-first-draw]'), null, { polling: 50 });
     await checkBoxes('after the redraw', { 'div · 150 × 60': '530,30,150,60', 'div · 200 × 100': '127,27,100,50' });
 
