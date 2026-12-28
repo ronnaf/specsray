@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Specsray - see spacing, gaps & fonts",
   "short_name": "Specsray",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Ronna Firmo",
   "homepage_url": "https://github.com/ronnaf",
   "description": "One click overlays every element's measurements at once: sizes, padding, margins, gaps, fonts, and colors. No hovering needed.",

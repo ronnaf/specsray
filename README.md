@@ -60,7 +60,8 @@ For local development, load the `extension/` folder unpacked in Chrome or tempor
 `overlay.js` is the source of truth. Everything else is generated from it:
 
 ```sh
-node build.mjs
+npm ci
+npm run build
 ```
 
 This minifies `overlay.js` into `overlay.min.js` (via terser), builds `bookmarklet.txt`, patches the bookmarklet link and textarea inside `install.html`, and copies the overlay into `extension/overlay.js`.
@@ -68,7 +69,7 @@ This minifies `overlay.js` into `overlay.min.js` (via terser), builds `bookmarkl
 To package the extension into store-ready zips (separate manifests for Firefox and Chrome, since they don't agree on how `background` should be declared):
 
 ```sh
-node extension/build.mjs
+npm run package
 ```
 
 Zips land in `extension/web-ext-artifacts/` (gitignored).
@@ -80,6 +81,13 @@ Zips land in `extension/web-ext-artifacts/` (gitignored).
 It works by snapshotting scroll dimensions and every element's bounding rect before injecting the overlay, injecting it, then snapshotting again and diffing. If the overlay adds a pixel of scroll or nudges a single rect, the diff shows it. This matters because an overlay that's supposed to measure a page has no business changing what it measures.
 
 It also checks that boxes inside iframes land where they should (`iframes.html`), and that nothing is measured after the overlay is closed. Anything wrong is listed in `failures`.
+
+```sh
+npx playwright install chromium
+npm test
+```
+
+`npm test -- firefox` and `npm test -- webkit` run the same checks in the other engines. CI runs all three on every pull request.
 
 `test.html` is a general playground page for manually exercising all the layers together.
 
