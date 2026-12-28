@@ -9,14 +9,23 @@
   #scaled { left: 100px; top: 50px; width: 400px; height: 300px; border: 4px solid #99a; padding: 10px; transform: scale(0.5); transform-origin: 0 0; }
   #scrolled { left: 500px; top: 50px; width: 300px; height: 200px; }
   #nested { left: 100px; top: 300px; width: 400px; height: 300px; }
+  #menu { position: absolute; left: 510px; top: 60px; width: 120px; height: 40px; background: #ffd; }
+  #tiny { left: 850px; top: 100px; width: 400px; height: 80px; transform: scale(0.25); transform-origin: 0 0; }
+  #blocked-small { left: 850px; top: 200px; width: 150px; height: 30px; }
   #blocked { left: 550px; top: 300px; width: 400px; height: 200px; }
 </style>
 </head>
 <body>
-  <!-- srcdoc iframes share this page's origin; sandbox makes the last one unreadable. -->
+  <!--
+    srcdoc iframes share this page's origin; sandbox makes the blocked ones unreadable.
+    run-fixture.js checks these positions, so update it when you move anything.
+  -->
   <iframe id="scaled" title="Scaled, with border and padding" srcdoc="<style>body{margin:0}#a{position:absolute;left:40px;top:20px;width:200px;height:100px;background:#fdd}</style><div id=a>Scaled</div>"></iframe>
   <iframe id="scrolled" title="Scrolled" srcdoc="<style>body{margin:0;height:1000px}#b{position:absolute;left:30px;top:120px;width:150px;height:60px;background:#dfd}</style><div id=b>Scrolled</div>"></iframe>
   <iframe id="nested" title="Nested" srcdoc="<style>body{margin:0}iframe{position:absolute;left:20px;top:30px;width:200px;height:150px;border:0}</style><iframe srcdoc='<style>body{margin:0}#c{position:absolute;left:10px;top:15px;width:120px;height:50px;background:#ddf}</style><div id=c>Nested</div>'></iframe>"></iframe>
+  <iframe id="tiny" title="Quarter scale" srcdoc="<style>body{margin:0}#d{width:60px;height:18px;background:#fdf}</style><div id=d>Row</div>"></iframe>
+  <iframe id="blocked-small" title="Blocked, too small for the note" sandbox srcdoc=""></iframe>
   <iframe id="blocked" title="Blocked" sandbox srcdoc="<p>Not readable</p>"></iframe>
+  <div id="menu">Menu over an iframe</div>
 </body>
 </html>
