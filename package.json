@@ -1,0 +1,15 @@
+{
+  "name": "specsray",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "package": "node extension/build.mjs",
+    "test": "node fixtures/check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "terser": "5.51.4",
+    "web-ext": "10.10.0"
+  }
+}

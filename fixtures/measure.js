@@ -40,3 +40,15 @@ window.__meoDiff = (before, after) => {
   if (rectChanges > 0) diffs.push(`rectChanged: ${rectChanges}`);
   return diffs;
 };
+
+// compare drawn boxes, found by their dimension label, with expected "left,top,width,height" strings
+window.__meoBoxProblems = (expected) => {
+  const labels = [...document.querySelectorAll('.meo-outline > .meo-label')];
+  return Object.entries(expected).flatMap(([text, want]) => {
+    const label = labels.find((el) => el.textContent === text);
+    if (!label) return [`no box labelled "${text}"`];
+    const r = label.parentElement.getBoundingClientRect();
+    const got = [r.left, r.top, r.width, r.height].map(Math.round).join(',');
+    return got === want ? [] : [`"${text}" drawn at ${got}, expected ${want}`];
+  });
+};
